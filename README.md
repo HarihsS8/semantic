@@ -1,12 +1,25 @@
 # Semantic Understanding
 
-A dependency-free Python engine for:
+A Python semantic understanding engine that uses Sentence Transformers for similarity,
+document search, and memory retrieval, with a dependency-free TF-IDF fallback:
 
 - semantic text similarity
 - keyword extraction
 - named-value entity extraction
 - intent classification
 - local document search and question answering
+
+## Install
+
+Create a virtual environment and install dependencies:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+The default model is `all-MiniLM-L6-v2`. It is downloaded automatically on first use.
 
 ## Usage
 

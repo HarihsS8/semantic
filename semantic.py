@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Sequence
 
 
 TOKEN_PATTERN = re.compile(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?")
@@ -59,14 +59,49 @@ class Analysis:
 
 
 class SemanticEngine:
-    """Dependency-free semantic text utilities using normalized TF-IDF vectors."""
+    """Semantic text utilities powered by sentence embeddings with TF-IDF fallback."""
 
-    def __init__(self, documents: Optional[Iterable[str]] = None) -> None:
+    def __init__(
+        self,
+        documents: Optional[Iterable[str]] = None,
+        model_name: str = "all-MiniLM-L6-v2",
+        use_sentence_transformer: bool = True,
+    ) -> None:
         self.documents = list(documents or [])
         self.memories: list[Memory] = []
+        self.model_name = model_name
+        self.use_sentence_transformer = use_sentence_transformer
+        self._sentence_model = None
+        self._embedding_cache: dict[str, object] = {}
         self._vector_cache: dict[str, dict[str, float]] = {}
         self.document_frequency: dict[str, int] = {}
         self._build_index()
+
+    def _load_sentence_model(self) -> bool:
+        if self._sentence_model is not None:
+            return True
+        if not self.use_sentence_transformer:
+            return False
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            self._sentence_model = SentenceTransformer(self.model_name)
+            return True
+        except (ImportError, OSError, RuntimeError, ValueError):
+            return False
+
+    def _embed(self, text: str) -> Optional[object]:
+        if text in self._embedding_cache:
+            return self._embedding_cache[text]
+        if not self._load_sentence_model():
+            return None
+        embedding = self._sentence_model.encode(
+            text,
+            convert_to_numpy=True,
+            normalize_embeddings=True,
+        )
+        self._embedding_cache[text] = embedding
+        return embedding
 
     @staticmethod
     def tokenize(text: str) -> list[str]:
@@ -111,6 +146,12 @@ class SemanticEngine:
         return vector
 
     def similarity(self, left: str, right: str) -> float:
+        left_embedding = self._embed(left)
+        right_embedding = self._embed(right)
+        if left_embedding is not None and right_embedding is not None:
+            score = float(left_embedding @ right_embedding)
+            return max(-1.0, min(1.0, score))
+
         left_vector = self._vector(left)
         right_vector = self._vector(right)
         common_terms = left_vector.keys() & right_vector.keys()
@@ -327,7 +368,17 @@ class SemanticEngine:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Dependency-free semantic text analysis")
+    parser = argparse.ArgumentParser(description="Sentence-transformer semantic text analysis")
+    parser.add_argument(
+        "--model",
+        default="all-MiniLM-L6-v2",
+        help="Sentence Transformers model name",
+    )
+    parser.add_argument(
+        "--no-sentence-transformer",
+        action="store_true",
+        help="Use the local TF-IDF fallback instead",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("analyze", help="Analyze text")
@@ -348,7 +399,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = build_parser().parse_args()
-    engine = SemanticEngine()
+    engine = SemanticEngine(
+        model_name=args.model,
+        use_sentence_transformer=not args.no_sentence_transformer,
+    )
 
     if args.command == "analyze":
         text = " ".join(args.text)
